@@ -44,6 +44,10 @@ export class GameScene extends Phaser.Scene {
     const MAZE = data?.map || DEFAULT_MAP
     this.mazeMap = MAZE
     this.levelId = data?.levelId || 1
+    // 旧版本把随机关卡共用 maze_best_random，会跨地图误比较；进入随机关卡时清掉残留
+    if (this.levelId === 'random') {
+      try { localStorage.removeItem('maze_best_random') } catch (e) { /* 忽略隐私模式限制 */ }
+    }
     const rows = MAZE.length
     const cols = MAZE[0].length
 
@@ -83,6 +87,9 @@ export class GameScene extends Phaser.Scene {
     this.portalPositions = []
     this.isMoving = false
     this.portalMode = false
+    this.portalIndex = 0
+    this.playerRow = 0
+    this.playerCol = 0
     this.maze = []
 
     // 背景
@@ -210,6 +217,18 @@ export class GameScene extends Phaser.Scene {
     this.spaceKey.on('down', () => this.handleSpace())
     this.escKey.on('down', () => this.cancelPortalMode())
     this.helpKey.on('down', () => this.toggleHelp())
+
+    // 传送门模式下 ↑↓ 切换目标（持久监听，取消后不会残留 once 回调）
+    this.input.keyboard.on('keydown-UP', () => {
+      if (!this.portalMode || this.isMoving) return
+      this.portalIndex--
+      this.highlightPortal()
+    })
+    this.input.keyboard.on('keydown-DOWN', () => {
+      if (!this.portalMode || this.isMoving) return
+      this.portalIndex++
+      this.highlightPortal()
+    })
 
     // ?help 模式：顶部中间显示开关提示
     if (this.helpMode) {
@@ -540,20 +559,6 @@ export class GameScene extends Phaser.Scene {
         `↑↓ 选择目标 | 空格传送到 (${target.r},${target.c}) | ESC取消`
       )
     }
-
-    // 监听上下键切换
-    this.input.keyboard.once('keydown-UP', () => {
-      if (this.portalMode) {
-        this.portalIndex--
-        this.highlightPortal()
-      }
-    })
-    this.input.keyboard.once('keydown-DOWN', () => {
-      if (this.portalMode) {
-        this.portalIndex++
-        this.highlightPortal()
-      }
-    })
   }
 
   confirmTeleport() {
@@ -575,34 +580,46 @@ export class GameScene extends Phaser.Scene {
     const tx = this.offsetX + target.c * CELL + CELL / 2
     const ty = this.offsetY + target.r * CELL + CELL / 2
 
-    // 传送特效
+    // 传送特效期间锁输入，避免闪光未结束就移动导致逻辑位置与精灵位置错位
+    this.isMoving = true
     this.cameras.main.flash(200, 155, 89, 182, false, (cam, progress) => {
       if (progress === 1) {
         this.playerSprite.setPosition(tx, ty)
+        this.isMoving = false
+        this.checkWin()
+        this.drawHelpPath()
       }
     })
 
     this.cancelPortalMode()
-    this.checkWin()
-    this.drawHelpPath()
   }
 
   checkWin() {
     if (this.maze[this.playerRow][this.playerCol] === 'E') {
       this.isMoving = true
 
-      var bestKey = 'maze_best_' + this.levelId
-      var oldBest = parseInt(localStorage.getItem(bestKey) || '0', 10)
-      var isNewRecord = oldBest === 0 || this.steps < oldBest
-      if (isNewRecord) {
-        localStorage.setItem(bestKey, String(this.steps))
-      }
-
-      var msg = '恭喜通关！用时 ' + this.steps + ' 步'
-      if (isNewRecord && oldBest > 0) {
-        msg = msg + ' | 新纪录！之前: ' + oldBest + ' 步'
-      } else if (oldBest > 0) {
-        msg = msg + ' | 最佳: ' + oldBest + ' 步'
+      var msg
+      if (this.levelId === 'random') {
+        // 随机关卡每次地图都不同，不跨地图记录「最佳步数」，只和本局理论最少步数比较
+        msg = '恭喜通关！用时 ' + this.steps + ' 步'
+        if (this.minSteps > 0 && this.steps <= this.minSteps) {
+          msg += ' | 完美！达到理论最少 ' + this.minSteps + ' 步'
+        } else if (this.minSteps > 0) {
+          msg += ' | 理论最少 ' + this.minSteps + ' 步'
+        }
+      } else {
+        var bestKey = 'maze_best_' + this.levelId
+        var oldBest = parseInt(localStorage.getItem(bestKey) || '0', 10)
+        var isNewRecord = oldBest === 0 || this.steps < oldBest
+        if (isNewRecord) {
+          localStorage.setItem(bestKey, String(this.steps))
+        }
+        msg = '恭喜通关！用时 ' + this.steps + ' 步'
+        if (isNewRecord && oldBest > 0) {
+          msg = msg + ' | 新纪录！之前: ' + oldBest + ' 步'
+        } else if (oldBest > 0) {
+          msg = msg + ' | 最佳: ' + oldBest + ' 步'
+        }
       }
       this.hintText.setText(msg)
       this.hintText.setFill('#2ecc71')

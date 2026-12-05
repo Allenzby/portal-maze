@@ -746,6 +746,10 @@ export class LevelSelectScene extends Phaser.Scene {
     var maxScroll = Math.max(0, contentH - viewH)
     var scrollY = 0
 
+    // 供卡片点击判断：滚动出视口的卡片不应再响应点击（遮罩只影响渲染，不影响命中）
+    this._cardViewTop = viewTop
+    this._cardViewBottom = viewBottom
+
     // 裁剪卡片区域：避免滚动时压到顶部标题和底部版权行
     var cardMask = this.make.graphics({})
     cardMask.fillStyle(0xffffff)
@@ -1018,8 +1022,9 @@ export class LevelSelectScene extends Phaser.Scene {
       card.strokeRoundedRect(cardX, cardY, cardW, cardH, 12)
     })
 
-    hitArea.on('pointerup', function () {
+    hitArea.on('pointerup', function (pointer) {
       if (this._dragMoved) return
+      if (pointer.y < this._cardViewTop || pointer.y > this._cardViewBottom) return
       this.cameras.main.fadeOut(500, 0, 0, 0)
       this.cameras.main.once('camerafadeoutcomplete', function () {
         this.scene.start('GameScene', { map: lv.map, levelId: lv.id })
@@ -1097,8 +1102,9 @@ export class LevelSelectScene extends Phaser.Scene {
 
     hitArea.on('pointerover', function () { drawCard(true) })
     hitArea.on('pointerout', function () { drawCard(false) })
-    hitArea.on('pointerup', function () {
+    hitArea.on('pointerup', function (pointer) {
       if (self._dragMoved) return
+      if (pointer.y < self._cardViewTop || pointer.y > self._cardViewBottom) return
       self.startRandomLevel()
     })
   }
@@ -1284,11 +1290,13 @@ export class LevelSelectScene extends Phaser.Scene {
         var m = data.map
         var ok = m.every(function (row) { return row.length === m[0].length })
         var s = m.join('')
-        if (ok && s.indexOf('S') >= 0 && s.indexOf('E') >= 0 && m.join('').split('*').length - 1 >= 2) return
+        if (ok && s.indexOf('S') >= 0 && s.indexOf('E') >= 0 && m.join('').split('*').length - 1 >= 2 && data.min > 0) return
         data.map = self.generateRandomMap()
         data.min = computeMinSteps(data.map)
         data.size = data.map.length + '×' + data.map[0].length
         data.portals = data.map.join('').split('*').length - 1
+        // 地图变了，刚展示的最少步数也要同步刷新
+        showMin()
       },
     ]
 
