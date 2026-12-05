@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { getSkin } from '../skins'
-import { computeMinSteps } from '../mazeUtils'
+import { computeMinSteps, computeShortestPath } from '../mazeUtils'
 
 const DEFAULT_MAP = [
   'S...*',
@@ -53,6 +53,17 @@ export class GameScene extends Phaser.Scene {
     this.isTouch = isTouch
     const isLandscape = width >= height
     this.isLandscape = isLandscape
+
+    // 调试辅助：URL 带 ?help 时启用 H 键最短路线提示
+    let helpMode = false
+    try {
+      helpMode = new URLSearchParams(window.location.search).has('help')
+    } catch (e) {
+      helpMode = false
+    }
+    this.helpMode = helpMode
+    this.helpVisible = false
+    this.helpHintText = null
 
     // 自适应格子：桌面保持 48，窄屏/触屏按可用区域缩小
     const topBar = 56
@@ -140,8 +151,11 @@ export class GameScene extends Phaser.Scene {
     this.mazeGraphics = this.add.graphics()
     this.drawMaze(offsetX, offsetY, rows, cols)
 
+    // 最短路线辅助层（?help 模式下按 H 切换显示）
+    this.helpGraphics = this.add.graphics().setDepth(1)
+
     // 传送门高亮指示
-    this.portalHighlight = this.add.graphics()
+    this.portalHighlight = this.add.graphics().setDepth(3)
 
     // 玩家（使用所选皮肤）
     const px = offsetX + this.playerCol * CELL + CELL / 2
@@ -150,7 +164,7 @@ export class GameScene extends Phaser.Scene {
     if (skin.tex && this.textures.exists(skin.tex)) {
       var tw = this.textures.get(skin.tex).getSourceImage()
       var scale = (CELL * 0.86) / Math.max(tw.width, tw.height)
-      this.playerSprite = this.add.image(px, py, skin.tex).setScale(scale)
+      this.playerSprite = this.add.image(px, py, skin.tex).setScale(scale).setDepth(4)
     } else {
       this.playerSprite = this.add.graphics()
       const inset = Math.max(1.5, CELL * 0.08)
@@ -163,7 +177,7 @@ export class GameScene extends Phaser.Scene {
       this.playerSprite.fillStyle(0x000000, 1)
       this.playerSprite.fillCircle(-CELL / 8, -CELL / 12, Math.max(0.6, CELL / 24))
       this.playerSprite.fillCircle(CELL / 8, -CELL / 12, Math.max(0.6, CELL / 24))
-      this.playerSprite.setPosition(px, py)
+      this.playerSprite.setPosition(px, py).setDepth(4)
     }
 
     // 提示文字（触屏与键鼠使用不同文案和位置）
@@ -191,9 +205,18 @@ export class GameScene extends Phaser.Scene {
     this.cursors = this.input.keyboard.createCursorKeys()
     this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE)
     this.escKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC)
+    this.helpKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.H)
 
     this.spaceKey.on('down', () => this.handleSpace())
     this.escKey.on('down', () => this.cancelPortalMode())
+    this.helpKey.on('down', () => this.toggleHelp())
+
+    // ?help 模式：顶部中间显示开关提示
+    if (this.helpMode) {
+      this.helpHintText = this.add.text(cx, 14, '按 H 显示最短路线', {
+        fontSize: '12px', fill: '#64748b', fontFamily: 'Arial',
+      }).setOrigin(0.5, 0).setDepth(10)
+    }
 
     // 触屏控制（手机/平板）
     if (isTouch) this.buildTouchControls(width, height)
@@ -307,7 +330,7 @@ export class GameScene extends Phaser.Scene {
             fill: '#ffffff',
             fontFamily: 'Arial',
             fontStyle: 'bold',
-          }).setOrigin(0.5)
+          }).setOrigin(0.5).setDepth(2)
         }
         if (ch === 'E') {
           this.add.text(x + CELL / 2, y + CELL / 2, 'E', {
@@ -315,15 +338,95 @@ export class GameScene extends Phaser.Scene {
             fill: '#ffffff',
             fontFamily: 'Arial',
             fontStyle: 'bold',
-          }).setOrigin(0.5)
+          }).setOrigin(0.5).setDepth(2)
         }
         if (ch === '*') {
           this.add.text(x + CELL / 2, y + CELL / 2, '★', {
             fontSize: Math.max(8, Math.round(CELL * 0.34)) + 'px',
             fill: '#ffffff',
-          }).setOrigin(0.5)
+          }).setOrigin(0.5).setDepth(2)
         }
       }
+    }
+  }
+
+  // ===== ?help 最短路线辅助（按 H 切换） =====
+
+  toggleHelp() {
+    if (!this.helpMode) return
+    this.helpVisible = !this.helpVisible
+    if (this.helpVisible) {
+      this.drawHelpPath()
+      if (this.helpHintText) {
+        this.helpHintText.setText('按 H 隐藏最短路线')
+        this.helpHintText.setColor('#ff6b6b')
+      }
+    } else {
+      if (this.helpGraphics) this.helpGraphics.clear()
+      if (this.helpHintText) {
+        this.helpHintText.setText('按 H 显示最短路线')
+        this.helpHintText.setColor('#64748b')
+      }
+    }
+  }
+
+  // 红色实线 = 普通移动；橙红虚线 = 传送门跳跃
+  drawHelpPath() {
+    if (!this.helpMode || !this.helpVisible || !this.helpGraphics) return
+    var g = this.helpGraphics
+    g.clear()
+
+    var path = computeShortestPath(this.mazeMap, { r: this.playerRow, c: this.playerCol })
+    if (!path || path.length < 2) return
+
+    var CELL = this.cell
+    var lineW = Math.max(2, Math.round(CELL * 0.12))
+    var cxOf = (n) => this.offsetX + n.c * CELL + CELL / 2
+    var cyOf = (n) => this.offsetY + n.r * CELL + CELL / 2
+
+    for (var i = 1; i < path.length; i++) {
+      var a = path[i - 1]
+      var b = path[i]
+      var x1 = cxOf(a), y1 = cyOf(a)
+      var x2 = cxOf(b), y2 = cyOf(b)
+      if (b.portal) {
+        // 传送段：橙红虚线 + 目标圈
+        g.lineStyle(lineW, 0xff8c00, 0.95)
+        this.drawDashedLine(g, x1, y1, x2, y2,
+          Math.max(6, CELL * 0.28), Math.max(5, CELL * 0.22))
+        g.lineStyle(2, 0xff8c00, 1)
+        g.strokeCircle(x2, y2, CELL * 0.34)
+      } else {
+        // 普通移动：红色实线
+        g.lineStyle(lineW, 0xff3b3b, 0.95)
+        g.lineBetween(x1, y1, x2, y2)
+      }
+    }
+
+    // 转折点小圆点
+    g.fillStyle(0xff3b3b, 0.85)
+    for (var k = 1; k < path.length - 1; k++) {
+      if (path[k].portal) continue
+      g.fillCircle(cxOf(path[k]), cyOf(path[k]), Math.max(1.8, CELL * 0.08))
+    }
+
+    // 起点标记
+    g.fillStyle(0xff3b3b, 0.95)
+    g.fillCircle(cxOf(path[0]), cyOf(path[0]), Math.max(2.5, CELL * 0.13))
+  }
+
+  drawDashedLine(g, x1, y1, x2, y2, dash, gap) {
+    var dx = x2 - x1
+    var dy = y2 - y1
+    var len = Math.sqrt(dx * dx + dy * dy)
+    if (len < 0.01) return
+    var ux = dx / len
+    var uy = dy / len
+    var pos = 0
+    while (pos < len) {
+      var e = Math.min(pos + dash, len)
+      g.lineBetween(x1 + ux * pos, y1 + uy * pos, x1 + ux * e, y1 + uy * e)
+      pos += dash + gap
     }
   }
 
@@ -364,6 +467,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => {
         this.isMoving = false
         this.checkWin()
+        this.drawHelpPath()
       },
     })
   }
@@ -480,6 +584,7 @@ export class GameScene extends Phaser.Scene {
 
     this.cancelPortalMode()
     this.checkWin()
+    this.drawHelpPath()
   }
 
   checkWin() {
