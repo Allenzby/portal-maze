@@ -1,6 +1,8 @@
 import Phaser from 'phaser'
 import { SKINS, OTHER_SKINS, getSkinId, setSkin } from '../skins'
 import { computeMinSteps } from '../mazeUtils'
+import { readBestSteps } from '../storage'
+import { installResizeRestart } from '../responsive'
 import pkg from '../../package.json'
 import { CHANGELOG } from '../changelog'
 
@@ -14,6 +16,7 @@ export class LevelSelectScene extends Phaser.Scene {
     var h = this.scale.height
     var cx = w / 2
     this._genRunning = false
+    this._transitioning = false
 
     // 纯色背景
     var bg = this.add.graphics()
@@ -37,6 +40,8 @@ export class LevelSelectScene extends Phaser.Scene {
       backBg.setStrokeStyle(1, 0x475569, 0.6)
     })
     backBg.on('pointerdown', function () {
+      if (this._transitioning) return
+      this._transitioning = true
       this.cameras.main.fadeOut(300, 0, 0, 0)
       this.cameras.main.once('camerafadeoutcomplete', function () {
         this.scene.start('MenuScene')
@@ -112,12 +117,19 @@ export class LevelSelectScene extends Phaser.Scene {
       fontSize: '13px', fill: '#94a3b8', fontFamily: 'Arial',
     }).setOrigin(0.5))
 
+    // 矮屏（手机横屏）时把链接与按钮整体上移，避免「更新日志」压住网站链接
+    var aboutCompact = dh < 340
+    var siteLabelY = aboutCompact ? dy + 145 : dy + 165
+    var siteTextY = aboutCompact ? dy + 168 : dy + 192
+    var siteLineY = siteTextY + 9
+    var logBtnY = aboutCompact ? dy + 208 : dy + Math.min(232, dh - 115)
+
     // 作者个人网站链接
-    aboutContainer.add(this.add.text(iconX, dy + 165, '作者个人网站', {
+    aboutContainer.add(this.add.text(iconX, siteLabelY, '作者个人网站', {
       fontSize: '12px', fill: '#94a3b8', fontFamily: 'Arial',
     }).setOrigin(0.5))
 
-    var siteText = this.add.text(iconX, dy + 192, 'allenzby.netlify.app', {
+    var siteText = this.add.text(iconX, siteTextY, 'allenzby.netlify.app', {
       fontSize: '15px', fill: '#67e8f9', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
     aboutContainer.add(siteText)
@@ -125,31 +137,30 @@ export class LevelSelectScene extends Phaser.Scene {
     // 手绘下划线（Phaser 文本不支持 textDecoration）
     var linkGfx = this.add.graphics()
     linkGfx.lineStyle(1, 0x67e8f9, 0.65)
-    linkGfx.lineBetween(iconX - siteText.width / 2, dy + 201,
-      iconX + siteText.width / 2, dy + 201)
+    linkGfx.lineBetween(iconX - siteText.width / 2, siteLineY,
+      iconX + siteText.width / 2, siteLineY)
     aboutContainer.add(linkGfx)
 
     siteText.on('pointerover', function () {
       siteText.setColor('#a5f3fc')
       linkGfx.clear()
       linkGfx.lineStyle(1, 0xa5f3fc, 1)
-      linkGfx.lineBetween(iconX - siteText.width / 2, dy + 201,
-        iconX + siteText.width / 2, dy + 201)
+      linkGfx.lineBetween(iconX - siteText.width / 2, siteLineY,
+        iconX + siteText.width / 2, siteLineY)
     })
     siteText.on('pointerout', function () {
       siteText.setColor('#67e8f9')
       linkGfx.clear()
       linkGfx.lineStyle(1, 0x67e8f9, 0.65)
-      linkGfx.lineBetween(iconX - siteText.width / 2, dy + 201,
-        iconX + siteText.width / 2, dy + 201)
+      linkGfx.lineBetween(iconX - siteText.width / 2, siteLineY,
+        iconX + siteText.width / 2, siteLineY)
     })
     siteText.on('pointerdown', function () {
-      window.open('https://allenzby.netlify.app/', '_blank')
+      window.open('https://allenzby.netlify.app/', '_blank', 'noopener,noreferrer')
     })
 
     // ===== 更新日志（关于弹窗内入口 → 二级弹窗） =====
-    // 入口按钮（关闭按钮上方；矮屏时上移避免与分隔线重叠）
-    var logBtnY = dy + Math.min(232, dh - 115)
+    // 入口按钮（关闭按钮上方；矮屏时由 aboutCompact 统一上移）
     var logBtn = this.add.rectangle(iconX, logBtnY, 130, 30, 0x1e293b)
       .setStrokeStyle(1, 0x67e8f9, 0.4)
       .setInteractive({ useHandCursor: true })
@@ -429,8 +440,13 @@ export class LevelSelectScene extends Phaser.Scene {
     skinContainer.add(skinTitle)
 
     // 皮肤格子布局
-    // 窄屏时整体等比缩放槽位（k=1 表示正常屏）
-    var skinK = Math.min(1, (sw - 28) / (90 * 3 + 20 * 2))
+    // 窄屏按宽度缩小；矮屏（手机横屏）再按高度缩小，保证两行皮肤不被底部按钮压住
+    var maxGridH = Math.max(0, sh - 147)
+    var skinK = Math.min(1,
+      (sw - 28) / (90 * 3 + 20 * 2),
+      maxGridH / (96 * 2 + 20)
+    )
+    if (skinK < 0.5) skinK = 0.5
     var slotW = Math.round(90 * skinK)
     var slotH = Math.round(96 * skinK)
     var slotGap = Math.round(20 * skinK)
@@ -694,7 +710,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // 已通关的关卡数
     var cleared = 0
     for (var li = 0; li < levels.length; li++) {
-      var b = parseInt(localStorage.getItem('maze_best_' + levels[li].id) || '0', 10)
+      var b = readBestSteps('maze_best_' + levels[li].id)
       levels[li].bestSteps = b
       levels[li].minSteps = computeMinSteps(levels[li].map)
       if (b > 0) cleared++
@@ -879,6 +895,10 @@ export class LevelSelectScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(600)
 
     applyScroll()
+
+    // 生成随机关卡的 3 秒进度弹窗期间不打断；其余尺寸/方向变化则重建页面重新排版
+    this.shouldSkipResizeRestart = function () { return this._genRunning }
+    installResizeRestart(this)
   }
 
   createLevelCard(lv, cardX, cardY, cardW, cardH, cleared) {
@@ -1023,8 +1043,9 @@ export class LevelSelectScene extends Phaser.Scene {
     })
 
     hitArea.on('pointerup', function (pointer) {
-      if (this._dragMoved) return
+      if (this._dragMoved || this._transitioning) return
       if (pointer.y < this._cardViewTop || pointer.y > this._cardViewBottom) return
+      this._transitioning = true
       this.cameras.main.fadeOut(500, 0, 0, 0)
       this.cameras.main.once('camerafadeoutcomplete', function () {
         this.scene.start('GameScene', { map: lv.map, levelId: lv.id })
@@ -1103,7 +1124,7 @@ export class LevelSelectScene extends Phaser.Scene {
     hitArea.on('pointerover', function () { drawCard(true) })
     hitArea.on('pointerout', function () { drawCard(false) })
     hitArea.on('pointerup', function (pointer) {
-      if (self._dragMoved) return
+      if (self._dragMoved || self._transitioning) return
       if (pointer.y < self._cardViewTop || pointer.y > self._cardViewBottom) return
       self.startRandomLevel()
     })

@@ -1,3 +1,5 @@
+import { storageGet, storageSet } from './storage'
+
 export const SKINS = [
   { id: 'classic', name: '经典蓝', color: 0x00d4ff, tex: 'skin_classic' },
   { id: 'emerald', name: '翡翠绿', color: 0x4ade80, tex: 'skin_emerald' },
@@ -15,7 +17,7 @@ export const OTHER_SKINS = [
 ]
 
 export function getSkinId() {
-  return localStorage.getItem('maze_skin') || 'classic'
+  return storageGet('maze_skin') || 'classic'
 }
 
 export function getAllSkins() {
@@ -31,5 +33,5 @@ export function getSkin() {
 }
 
 export function setSkin(id) {
-  localStorage.setItem('maze_skin', id)
+  storageSet('maze_skin', id)
 }

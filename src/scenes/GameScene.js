@@ -1,6 +1,8 @@
 import Phaser from 'phaser'
 import { getSkin } from '../skins'
 import { computeMinSteps, computeShortestPath } from '../mazeUtils'
+import { readBestSteps, storageRemove, storageSet } from '../storage'
+import { installResizeRestart } from '../responsive'
 
 const DEFAULT_MAP = [
   'S...*',
@@ -46,7 +48,7 @@ export class GameScene extends Phaser.Scene {
     this.levelId = data?.levelId || 1
     // 旧版本把随机关卡共用 maze_best_random，会跨地图误比较；进入随机关卡时清掉残留
     if (this.levelId === 'random') {
-      try { localStorage.removeItem('maze_best_random') } catch (e) { /* 忽略隐私模式限制 */ }
+      storageRemove('maze_best_random')
     }
     const rows = MAZE.length
     const cols = MAZE[0].length
@@ -114,6 +116,8 @@ export class GameScene extends Phaser.Scene {
       backBg.setStrokeStyle(1, 0x475569, 0.6)
     })
     backBg.on('pointerdown', function () {
+      if (this._leaving) return
+      this._leaving = true
       this.cameras.main.fadeOut(300, 0, 0, 0)
       this.cameras.main.once('camerafadeoutcomplete', function () {
         this.scene.start('LevelSelectScene')
@@ -196,7 +200,10 @@ export class GameScene extends Phaser.Scene {
       fontSize: '14px',
       fill: '#777777',
       fontFamily: 'Arial',
+      align: 'center',
+      wordWrap: { width: Math.max(140, width - 32), useAdvancedWrap: true },
     }).setOrigin(0.5)
+    this.hintY = hintY
 
     // 传送门目标选择提示（初始隐藏；触屏时由 hint 文案承载）
     this.portalSelectText = this.add.text(cx, isTouch ? hintY : height - 65, '', {
@@ -239,6 +246,48 @@ export class GameScene extends Phaser.Scene {
 
     // 触屏控制（手机/平板）
     if (isTouch) this.buildTouchControls(width, height)
+
+    // 尺寸变化后重建场景时恢复进度（由 responsive.js 传入）
+    const resume = data?.resume
+    if (resume && Number.isInteger(resume.r) && Number.isInteger(resume.c) &&
+        this.maze[resume.r] && this.maze[resume.r][resume.c] !== undefined &&
+        this.maze[resume.r][resume.c] !== '#') {
+      this.playerRow = resume.r
+      this.playerCol = resume.c
+      const savedSteps = Math.floor(Number(resume.steps) || 0)
+      this.steps = savedSteps > 0 ? savedSteps : 0
+      this.stepText.setText('步数: ' + this.steps)
+      const rx = offsetX + this.playerCol * CELL + CELL / 2
+      const ry = offsetY + this.playerRow * CELL + CELL / 2
+      this.playerSprite.setPosition(rx, ry)
+
+      if (resume.helpVisible && this.helpMode) {
+        this.helpVisible = true
+        if (this.helpHintText) {
+          this.helpHintText.setText('按 H 隐藏最短路线')
+          this.helpHintText.setColor('#ff6b6b')
+        }
+        this.drawHelpPath()
+      }
+      // 旋转发生在通关瞬间时，重新进入通关状态
+      if (this.maze[this.playerRow][this.playerCol] === 'E') {
+        this.time.delayedCall(0, () => this.checkWin())
+      }
+    }
+
+    // 窗口/屏幕尺寸变化后按新尺寸重新排版（保留地图与当前步数）
+    installResizeRestart(this, function (scene) {
+      return {
+        map: scene.mazeMap,
+        levelId: scene.levelId,
+        resume: {
+          r: scene.playerRow,
+          c: scene.playerCol,
+          steps: scene.steps,
+          helpVisible: scene.helpVisible,
+        },
+      }
+    })
   }
 
   // 屏幕虚拟方向键 + 传送/取消按钮
@@ -507,6 +556,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   enterPortalMode() {
+    // 没有其他传送门可去时，不进入选择模式（避免提示与实际不符）
+    const hasTarget = this.portalPositions.some(
+      p => !(p.r === this.playerRow && p.c === this.playerCol)
+    )
+    if (!hasTarget) return
+
     this.portalMode = true
     this.portalIndex = 0
     if (this.isTouch) {
@@ -609,10 +664,10 @@ export class GameScene extends Phaser.Scene {
         }
       } else {
         var bestKey = 'maze_best_' + this.levelId
-        var oldBest = parseInt(localStorage.getItem(bestKey) || '0', 10)
+        var oldBest = readBestSteps(bestKey)
         var isNewRecord = oldBest === 0 || this.steps < oldBest
         if (isNewRecord) {
-          localStorage.setItem(bestKey, String(this.steps))
+          storageSet(bestKey, String(this.steps))
         }
         msg = '恭喜通关！用时 ' + this.steps + ' 步'
         if (isNewRecord && oldBest > 0) {
@@ -624,10 +679,16 @@ export class GameScene extends Phaser.Scene {
       this.hintText.setText(msg)
       this.hintText.setFill('#2ecc71')
       this.hintText.setFontSize(16)
+      // 手机竖屏时通关提示可能换成两行，略微上移避免压住方向键
+      if (this.isTouch && !this.isLandscape) {
+        this.hintText.setY(this.hintY - 16)
+      }
 
       this.cameras.main.flash(500, 46, 204, 113, false)
 
       this.time.delayedCall(2000, () => {
+        if (this._leaving) return
+        this._leaving = true
         this.scene.start('LevelSelectScene')
       })
     }

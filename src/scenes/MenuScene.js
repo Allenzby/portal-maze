@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { getSkin } from '../skins'
+import { installResizeRestart } from '../responsive'
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -16,6 +17,7 @@ export class MenuScene extends Phaser.Scene {
   create() {
     const { width: w, height: h } = this.scale
     const cx = w / 2
+    this._starting = false
 
     // 深色背景
     const bg = this.add.graphics()
@@ -202,6 +204,8 @@ export class MenuScene extends Phaser.Scene {
     btn1Bg.on('pointerover', () => { btn1Bg.setFillStyle(0x22d3ee); btn1Bg.setScale(1.03) })
     btn1Bg.on('pointerout', () => { btn1Bg.setFillStyle(0x67e8f9); btn1Bg.setScale(1) })
     btn1Bg.on('pointerdown', () => {
+      if (this._starting) return
+      this._starting = true
       this.cameras.main.fadeOut(500, 0, 0, 0)
       this.cameras.main.once('camerafadeoutcomplete', () => {
         this.scene.start('LevelSelectScene')
@@ -219,8 +223,9 @@ export class MenuScene extends Phaser.Scene {
     btn2Bg.on('pointerover', () => { btn2Bg.setStrokeStyle(1.5, 0x67e8f9, 1); btn2Bg.setFillStyle(0x1e293b) })
     btn2Bg.on('pointerout', () => { btn2Bg.setStrokeStyle(1.5, 0x94a3b8, 0.5); btn2Bg.setFillStyle(0x0f172a) })
 
-    // 操作说明弹窗
-    const panelW = 400, panelH = 240
+    // 操作说明弹窗（窄屏时收窄面板，避免超出屏幕）
+    const panelW = Math.min(400, w - 24)
+    const panelH = Math.min(240, h - 24)
     const panelOverlay = this.add.graphics()
     panelOverlay.fillStyle(0x020617, 0.82)
     panelOverlay.fillRect(0, 0, w, h)
@@ -274,6 +279,9 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(5)
 
     this.cameras.main.fadeIn(600)
+
+    // 窗口/屏幕尺寸变化后按新尺寸重新排版
+    installResizeRestart(this)
   }
 
   generateMaze(w, h) {
