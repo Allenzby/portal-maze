@@ -4,7 +4,7 @@
 >
 > A browser maze puzzle game built with Phaser 3 + Vite. Teleport through portals, beat the minimum step count.
 
-当前版本 **v1.8.2** · 支持电脑键盘与手机触屏游玩 · 🌐 [线上游玩 portal-maze.pages.dev](https://portal-maze.pages.dev/)
+当前版本 **v1.9.0** · 支持电脑键盘与手机触屏游玩 · 🌐 [线上游玩 portal-maze.pages.dev](https://portal-maze.pages.dev/)
 
 ## 特性 Features
 
@@ -13,7 +13,7 @@
 - 🎲 **随机关卡**：一键生成迷宫，附带「设计地图 → 添加关卡数据 → 检查自动适配 → 构建验证」四步进度
 - 🎨 **皮肤系统**：可切换多款迷宫皮肤
 - 📱 **手机适配**：触屏方向键 + 传送/取消按钮，迷宫按屏幕自适应格子大小
-- 🗺️ **五个章节**：手工设计的渐进难度关卡
+- 🗺️ **十个章节**：精心设计的渐进难度关卡，从迷雾森林直到终焉之门
 
 ## 快速开始 Quick Start
 
