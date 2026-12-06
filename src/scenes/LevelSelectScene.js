@@ -129,7 +129,7 @@ export class LevelSelectScene extends Phaser.Scene {
       fontSize: '12px', fill: '#94a3b8', fontFamily: 'Arial',
     }).setOrigin(0.5))
 
-    var siteText = this.add.text(iconX, siteTextY, 'allenzby.netlify.app', {
+    var siteText = this.add.text(iconX, siteTextY, 'allenzby.pages.dev', {
       fontSize: '15px', fill: '#67e8f9', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
     aboutContainer.add(siteText)
@@ -156,7 +156,7 @@ export class LevelSelectScene extends Phaser.Scene {
         iconX + siteText.width / 2, siteLineY)
     })
     siteText.on('pointerdown', function () {
-      window.open('https://allenzby.netlify.app/', '_blank', 'noopener,noreferrer')
+      window.open('https://allenzby.pages.dev/', '_blank', 'noopener,noreferrer')
     })
 
     // ===== 更新日志（关于弹窗内入口 → 二级弹窗） =====
